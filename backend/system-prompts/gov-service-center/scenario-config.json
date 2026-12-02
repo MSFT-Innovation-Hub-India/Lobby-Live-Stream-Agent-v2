@@ -5,6 +5,7 @@
   "edgeMetricsAvailable": true,
   "alerts": {
     "enabled": true,
+    "autoCloseSeconds": 30,
     "queueThreshold": 5,
     "queueThresholdEnvVar": "GOV_QUEUE_THRESHOLD",
     "levels": [

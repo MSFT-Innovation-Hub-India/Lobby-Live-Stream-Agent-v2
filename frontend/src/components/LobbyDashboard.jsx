@@ -545,6 +545,20 @@ export default function LobbyLiveStreamDashboard() {
     }
   }, [currentFrame?.id, analysisData, scenarioConfig, dismissedAlertFrameId]);
   
+  // Auto-close the alert popup if the scenario configures autoCloseSeconds
+  const alertAutoCloseSeconds = scenarioConfig?.alerts?.autoCloseSeconds;
+  const activeAlertFrameId = alertMessage?.frameId;
+  useEffect(() => {
+    if (activeAlertFrameId == null || !alertAutoCloseSeconds) return;
+    const frameId = activeAlertFrameId;
+    const timer = setTimeout(() => {
+      setDismissedAlertFrameId(frameId);
+      setAlertMessage(null);
+      setSelectedAlertAction(null);
+    }, alertAutoCloseSeconds * 1000);
+    return () => clearTimeout(timer);
+  }, [activeAlertFrameId, alertAutoCloseSeconds]);
+
   const dismissAlert = () => {
     if (alertMessage) {
       setDismissedAlertFrameId(alertMessage.frameId);

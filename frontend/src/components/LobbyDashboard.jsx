@@ -113,6 +113,8 @@ export default function LobbyLiveStreamDashboard() {
   
   // Analyzed frames state
   const [analyzedFrames, setAnalyzedFrames] = useState([]);
+  const [eventfulFrames, setEventfulFrames] = useState([]);
+  const [frameTab, setFrameTab] = useState('recent');
   const [currentFrameIndex, setCurrentFrameIndex] = useState(0);
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
@@ -282,6 +284,8 @@ export default function LobbyLiveStreamDashboard() {
       console.log('Fetching analyzed frames...');
       const response = await analysisService.getFrames();
       console.log('Analyzed frames response:', response);
+
+      setEventfulFrames(response.eventfulFrames || []);
       
       if (response.frames && response.frames.length > 0) {
         console.log('Setting analyzed frames:', response.frames.length, 'frames');
@@ -396,6 +400,7 @@ export default function LobbyLiveStreamDashboard() {
       if (result.success) {
         setScenarioConfig(result.config);
         setAnalyzedFrames([]);
+        setEventfulFrames([]);
         setCurrentFrameIndex(0);
         await fetchScenarios();
       }
@@ -674,9 +679,7 @@ export default function LobbyLiveStreamDashboard() {
   );
 
   // Format frames for display (show all available frames, sorted by newest first)
-  const formattedFrames = [...analyzedFrames]
-    .sort((a, b) => b.timestamp - a.timestamp) // Sort by timestamp descending (newest first)
-    .map(frame => {
+  const formatFrame = (frame) => {
     const analysis = parseAnalysis(frame);
     const timestamp = new Date(frame.timestamp).toLocaleTimeString();
     
@@ -695,9 +698,18 @@ export default function LobbyLiveStreamDashboard() {
           ],
       summary: extractCatchyTitle(frame.analysis),
       alertMessage: analysis?.alert_message || null,
-      alertSeverity: analysis?.alert_severity || null
+      alertSeverity: analysis?.alert_severity || null,
+      eventful: !!frame.eventful
     };
-  });
+  };
+
+  const sortAndFormat = (frames) => [...frames]
+    .sort((a, b) => b.timestamp - a.timestamp) // Newest first
+    .map(formatFrame);
+  const formattedFrames = sortAndFormat(analyzedFrames);
+  const formattedEventfulFrames = sortAndFormat(eventfulFrames);
+  const visibleFrames = frameTab === 'eventful' ? formattedEventfulFrames : formattedFrames;
+  const sourceFrames = frameTab === 'eventful' ? eventfulFrames : analyzedFrames;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -834,7 +846,7 @@ export default function LobbyLiveStreamDashboard() {
           <SectionCard
             title={
               <div className="flex items-center gap-2">
-                <Users2 className="h-4 w-4 text-amber-400" /> Recent Frame Analysis
+                <Users2 className="h-4 w-4 text-amber-400" /> Frame Analysis
               </div>
             }
             right={
@@ -854,12 +866,31 @@ export default function LobbyLiveStreamDashboard() {
               </button>
             }
           >
+            <div className={`mb-4 flex gap-2 ${expanded ? "" : "hidden"}`}>
+              {[
+                { id: 'recent', label: 'Recent Frames', count: formattedFrames.length },
+                { id: 'eventful', label: 'Eventful Moments', count: formattedEventfulFrames.length },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setFrameTab(tab.id)}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition-all ${
+                    frameTab === tab.id
+                      ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {tab.label}
+                  <span className="rounded-full bg-white/10 px-1.5 text-[10px]">{tab.count}</span>
+                </button>
+              ))}
+            </div>
             <div className={`grid grid-cols-1 gap-4 transition-all md:grid-cols-2 ${expanded ? "opacity-100" : "max-h-0 overflow-hidden opacity-0"}`}>
-              {formattedFrames.length > 0 ? formattedFrames.map((f) => (
+              {visibleFrames.length > 0 ? visibleFrames.map((f) => (
                 <div
                   key={f.id}
                   onClick={() => {
-                    const fullFrame = analyzedFrames.find(frame => frame.id === f.id);
+                    const fullFrame = sourceFrames.find(frame => frame.id === f.id);
                     if (fullFrame) setSelectedFrame(fullFrame);
                   }}
                   className="group flex gap-4 rounded-xl border border-white/10 bg-white/5 p-4 hover:bg-white/10 transition-all cursor-pointer"
@@ -870,6 +901,9 @@ export default function LobbyLiveStreamDashboard() {
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex items-center gap-2 text-xs text-slate-400">
                       <Clock className="h-3.5 w-3.5" /> {f.timestamp}
+                      {frameTab === 'recent' && f.eventful && (
+                        <Capsule tone="amber">Eventful</Capsule>
+                      )}
                     </div>
                     <p className="text-sm leading-snug text-slate-200 line-clamp-2">{f.summary}</p>
                     {f.alertMessage && (
@@ -902,8 +936,17 @@ export default function LobbyLiveStreamDashboard() {
               )) : (
                 <div className="col-span-2 text-center py-8 text-slate-400">
                   <Camera className="mx-auto h-12 w-12 mb-3 opacity-30" />
-                  <p>No analyzed frames yet</p>
-                  <p className="text-xs mt-1">Frames will appear here after capture</p>
+                  {frameTab === 'eventful' ? (
+                    <>
+                      <p>No eventful moments yet</p>
+                      <p className="text-xs mt-1">Frames that raised an alert are kept here</p>
+                    </>
+                  ) : (
+                    <>
+                      <p>No analyzed frames yet</p>
+                      <p className="text-xs mt-1">Frames will appear here after capture</p>
+                    </>
+                  )}
                 </div>
               )}
             </div>

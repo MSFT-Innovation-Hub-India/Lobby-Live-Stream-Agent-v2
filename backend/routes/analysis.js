@@ -9,6 +9,7 @@ router.get('/frames', (req, res) => {
     res.json({ 
       success: true,
       frames: frames,
+      eventfulFrames: frameAnalysisService.getEventfulFrames(),
       count: frames.length
     });
   } catch (error) {
@@ -86,7 +87,10 @@ router.post('/model-mode', (req, res) => {
 // Get a specific analyzed frame
 router.get('/frames/:id', (req, res) => {
   try {
-    const frames = frameAnalysisService.getAnalyzedFrames();
+    const frames = [
+      ...frameAnalysisService.getAnalyzedFrames(),
+      ...frameAnalysisService.getEventfulFrames()
+    ];
     const frame = frames.find(f => f.id === parseInt(req.params.id));
     
     if (!frame) {

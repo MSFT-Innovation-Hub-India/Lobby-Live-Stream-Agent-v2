@@ -99,6 +99,7 @@ Source of truth: `.env.example` and `backend/services/frameAnalysisService.js`.
 | `AZURE_OPENAI_API_VERSION` | not read by the code | Listed in `.env.example` only |
 | `FRAME_CAPTURE_INTERVAL` | `60000` | Milliseconds between analysed stills |
 | `MAX_ANALYZED_FRAMES` | `10` | Observations kept in memory (and their JPEGs on disk) |
+| `MAX_EVENTFUL_FRAMES` | `10` | Observations that raised an alert, kept separately, so empty-scene frames do not push them out |
 | `PROMPT_PROFILE` | `hub-lobby-default` | Scenario at first start; a persisted selection takes precedence |
 | `GOV_QUEUE_THRESHOLD` | `5` | Government scenario: queue count above which the crowding alert fires |
 | `RTSP_URL` | not read by the backend | Listed in `.env.example` only |

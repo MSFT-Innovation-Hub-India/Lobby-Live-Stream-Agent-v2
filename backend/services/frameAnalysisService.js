@@ -13,6 +13,10 @@ class FrameAnalysisService {
     this.rtspUrl = null;
     this.isCapturing = false;
     this.maxFrames = parseInt(process.env.MAX_ANALYZED_FRAMES) || 10;
+    // Frames that raised an alert are also kept here so they are not pushed
+    // out by a run of uneventful frames in analyzedFrames.
+    this.eventfulFrames = [];
+    this.maxEventfulFrames = parseInt(process.env.MAX_EVENTFUL_FRAMES) || 10;
     this.streamService = null; // Will be set when starting capture
     this.failedCaptureCount = 0;
     this.maxFailedCaptures = 5;
@@ -207,7 +211,7 @@ class FrameAnalysisService {
     if (this.modelMode === 'edge') {
       this.edgePrompt = this.loadPrompt(scenarioId, 'edge');
     }
-    this.analyzedFrames = []; // Clear frames from previous scenario
+    this.clearFrames(); // Clear frames from previous scenario
     try {
       fs.writeFileSync(this.activeScenarioFile, JSON.stringify({ scenarioId }));
     } catch (error) {
@@ -337,17 +341,19 @@ class FrameAnalysisService {
             analysis: analysis,
           };
 
+          frameData.eventful = this.isEventful(analysis);
+
           this.analyzedFrames.unshift(frameData);
-          
-          // Keep only configured number of analyzed frames
-          if (this.analyzedFrames.length > this.maxFrames) {
-            const removed = this.analyzedFrames.pop();
-            // Optionally delete old frame file
-            const oldFilePath = path.join(this.captureDir, removed.filename);
-            if (fs.existsSync(oldFilePath)) {
-              fs.unlinkSync(oldFilePath);
-            }
+          if (frameData.eventful) {
+            this.eventfulFrames.unshift(frameData);
           }
+
+          // Keep only the configured number of frames in each list
+          const evicted = [
+            ...this.analyzedFrames.splice(this.maxFrames),
+            ...this.eventfulFrames.splice(this.maxEventfulFrames)
+          ];
+          evicted.forEach(frame => this.deleteFrameFileIfUnused(frame));
 
           console.log(`Frame analyzed successfully`);
         } catch (error) {
@@ -1054,9 +1060,39 @@ class FrameAnalysisService {
     }
   }
 
+  // A frame is eventful only if it raised an alert; detected people alone do not count
+  isEventful(analysis) {
+    let data = analysis;
+    if (typeof data === 'string') {
+      const match = data.match(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/);
+      try { data = JSON.parse(match ? match[1] : data); } catch (_) { return false; }
+    }
+    if (!data || typeof data !== 'object') return false;
+
+    return !!(data.alert_message || data.alert_severity);
+  }
+
+  // Delete a frame's image once neither list references it any more
+  deleteFrameFileIfUnused(frame) {
+    if (this.analyzedFrames.includes(frame) || this.eventfulFrames.includes(frame)) return;
+    try { fs.unlinkSync(path.join(this.captureDir, frame.filename)); } catch (_) {}
+  }
+
+  clearFrames() {
+    const frames = [...this.analyzedFrames, ...this.eventfulFrames];
+    this.analyzedFrames = [];
+    this.eventfulFrames = [];
+    frames.forEach(frame => this.deleteFrameFileIfUnused(frame));
+  }
+
   // Get all analyzed frames
   getAnalyzedFrames() {
     return this.analyzedFrames;
+  }
+
+  // Get the most recent frames that raised an alert
+  getEventfulFrames() {
+    return this.eventfulFrames;
   }
 
   // Get capture status

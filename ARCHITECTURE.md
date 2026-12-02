@@ -83,7 +83,7 @@ The same start request calls `startCapture`, which captures immediately and then
 5. The backend parses and normalizes the reply (JSON, partial JSON or text), applies the scenario alert rules from `scenario-config.json`, and prepends the observation to the in-memory list.
 6. While streaming, the dashboard polls `/api/analysis/frames` every 10 s and renders metrics, captions and alerts, loading images from `/captures`.
 
-Retention: the in-memory records are capped at `MAX_ANALYZED_FRAMES` (default 10). When exceeded, the oldest record is evicted and its JPEG deleted, so disk normally holds about the same number of stills. After a backend restart the records are gone and leftover `frame_*.jpg` files are deleted at startup; the active scenario ID survives. Switching scenario clears the in-memory records (JPEGs stay on disk until the next restart).
+Retention: the in-memory records are capped at `MAX_ANALYZED_FRAMES` (default 10). When exceeded, the oldest record is evicted. Observations that raised an alert (`alert_message` or `alert_severity` set) are also copied into a second list capped at `MAX_EVENTFUL_FRAMES` (default 10), shown in the dashboard's "Eventful Moments" tab. A JPEG is deleted only once neither list references it, so disk holds at most `MAX_ANALYZED_FRAMES` + `MAX_EVENTFUL_FRAMES` stills. After a backend restart the records are gone and leftover `frame_*.jpg` files are deleted at startup; the active scenario ID survives. Switching scenario clears both in-memory lists and deletes their JPEGs.
 
 **One chat request (owner: the agent route).**
 `/agent` sends `POST /api/agent/chat`. The route computes queue statistics, token observations and alert totals in Node from the retained records, then sends a text-only prompt to the same vLLM endpoint and model (`SLM_URL`, `VLLM_MODEL`). It never sends images, does not reanalyze frames and does not query a historical database, so time windows are limited to the retained observations. Its prompt is written for the Government Service Center scenario.
@@ -120,7 +120,7 @@ The two FFmpeg processes are deliberately independent. A slow or failed inferenc
 1. A timer fires every `FRAME_CAPTURE_INTERVAL` ms. A capture is skipped while the HLS stream is not running.
 2. FFmpeg writes `backend/captures/frame_<timestamp>.jpg` (single frame from RTSP, not from HLS).
 3. The image goes to the active inference backend (see [Inference modes](#inference-modes)).
-4. The response is parsed (JSON, partial JSON, or markdown, depending on prompt and model), alert rules from `scenario-config.json` are applied, and the observation is prepended to the in-memory list. When the list exceeds `MAX_ANALYZED_FRAMES`, the oldest entry is dropped and its JPEG deleted.
+4. The response is parsed (JSON, partial JSON, or markdown, depending on prompt and model), alert rules from `scenario-config.json` are applied, and the observation is prepended to the in-memory list. When the list exceeds `MAX_ANALYZED_FRAMES`, the oldest entry is dropped, and its JPEG is deleted unless it is also in the eventful list.
 
 ## Design decisions and trade-offs
 
@@ -131,7 +131,7 @@ The two FFmpeg processes are deliberately independent. A slow or failed inferenc
 | Server-side sampling from RTSP | Inference stays independent of any browser; stills are full quality and not tied to the HLS encode. | Second RTSP session; the still can differ from what the viewer sees by the HLS delay. |
 | Shared capture countdown | The backend records `nextCaptureAt` (epoch ms) and returns it in `/api/stream/status`. Every browser computes the countdown from that timestamp, so all clients agree. | Depends on client clocks being roughly correct. The countdown is for display; it does not trigger captures. |
 | In-memory observation list | No database to run; fits the "latest N" use. | Observations are lost on backend restart. |
-| Frames on disk, capped | Browsers load JPEGs from `/captures`. | At most `MAX_ANALYZED_FRAMES` stills in normal operation. Leftover `frame_*.jpg` files are deleted at backend startup. Switching scenario clears the in-memory list but does not delete the JPEGs, so they remain until the next backend restart. |
+| Frames on disk, capped | Browsers load JPEGs from `/captures`. | At most `MAX_ANALYZED_FRAMES` + `MAX_EVENTFUL_FRAMES` stills in normal operation. Leftover `frame_*.jpg` files are deleted at backend startup, and switching scenario clears both lists and deletes their JPEGs. |
 | Scenario packs as files | Adding a scenario is a folder, not a code change. | Alert rules are interpreted by shared code, so new rule types still need code. |
 | Separate edge prompt | Small models need shorter, stricter prompts than GPT-4-class models. | Two prompts per scenario to keep in step. |
 
@@ -216,7 +216,7 @@ Base URL is the backend (`http://<host>:3001`). Bodies are JSON. API responses c
 | POST | `/api/stream/start` | Body `{rtspUrl}`. Starts HLS and still capture. 400 if missing |
 | POST | `/api/stream/stop` | Stops both |
 | GET | `/api/stream/status` | `stream` (isStreaming, streamUrl, restartAttempts, ...) and `capture` (isCapturing, frameCount, modelMode, deploymentName, slmUrl, slmHealthy, failedCaptureCount, activeScenario, scenarioConfig, nextCaptureAt, captureIntervalMs). Also refreshes the edge health flag |
-| GET | `/api/analysis/frames` | Retained observations, newest first, with `count` |
+| GET | `/api/analysis/frames` | Retained observations, newest first, with `count`, plus `eventfulFrames` (alerts only) |
 | GET | `/api/analysis/frames/:id` | One observation; 404 if not retained |
 | GET | `/api/analysis/scenarios` | Available scenarios and which is active |
 | GET | `/api/analysis/scenarios/active` | Active scenario config |
